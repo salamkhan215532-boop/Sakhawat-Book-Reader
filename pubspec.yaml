@@ -1,0 +1,30 @@
+name: sakhawat_book_reader
+description: د سخاوت او تجارت پښتو آفلاين کتاب لوستلو اپلیکیشن
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  shared_preferences: ^2.5.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/book/book_data.json
+
+  fonts:
+    - family: BahijTitr
+      fonts:
+        - asset: assets/fonts/BahijTitr-Bold.ttf
+          weight: 700
