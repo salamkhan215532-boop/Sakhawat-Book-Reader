@@ -36,9 +36,7 @@ class BookData {
   }
 
   static int indexOfId(int id) {
-    return paragraphs.indexWhere(
-      (p) => p['id'] == id,
-    );
+    return paragraphs.indexWhere((p) => p['id'] == id);
   }
 
   static int chapterStart(int chapterIndex) {
@@ -134,13 +132,12 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void openReader(int chapter, {double offset = 0}) {
+  void openReader(int chapter) {
     Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => ReadingPage(
           chapterIndex: chapter,
-          initialOffset: offset,
         ),
       ),
     ).then((_) => loadLastPosition());
@@ -216,6 +213,7 @@ class _HomePageState extends State<HomePage> {
             style: TextStyle(fontSize: 16, height: 2),
           ),
           const SizedBox(height: 25),
+
           if (savedChapter != null &&
               savedChapter! >= 0 &&
               savedChapter! < BookData.chapters.length)
@@ -225,16 +223,14 @@ class _HomePageState extends State<HomePage> {
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.all(15),
               ),
-              onPressed: () => openReader(
-                savedChapter!,
-                offset: savedOffset,
-              ),
+              onPressed: () => openReader(savedChapter!),
               icon: const Icon(Icons.play_arrow),
               label: const Text(
                 'له خپل وروستي ځای څخه لوستل',
                 style: TextStyle(fontSize: 18),
               ),
             ),
+
           const SizedBox(height: 12),
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
@@ -248,7 +244,7 @@ class _HomePageState extends State<HomePage> {
                 MaterialPageRoute(
                   builder: (_) => const ChaptersPage(),
                 ),
-              );
+              ).then((_) => loadLastPosition());
             },
             icon: const Icon(Icons.menu_book),
             label: const Text(
@@ -364,6 +360,8 @@ class _ReadingPageState extends State<ReadingPage> {
 
   Timer? saveTimer;
 
+  bool askingResume = false;
+
   @override
   void initState() {
     super.initState();
@@ -379,12 +377,81 @@ class _ReadingPageState extends State<ReadingPage> {
     controller.addListener(onScroll);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      savePosition();
+      askResumeIfNeeded();
     });
+  }
+
+  Future<void> askResumeIfNeeded() async {
+    if (!mounted || askingResume || widget.initialOffset > 0) {
+      return;
+    }
+
+    askingResume = true;
+
+    final prefs = await SharedPreferences.getInstance();
+
+    if (!mounted) return;
+
+    final chapter = prefs.getInt('lastChapter');
+    final offset = prefs.getDouble('lastOffset') ?? 0;
+
+    if (chapter == widget.chapterIndex && offset > 0) {
+      final answer = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: const Text(
+            'د مطالعې دوام',
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.rtl,
+          ),
+          content: const Text(
+            'تاسو مخکې له کوم ځایه مطالعه پرېښې وه، '
+            'هماغلته یې پیل کړئ؟',
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.rtl,
+            style: TextStyle(fontSize: 17, height: 1.8),
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: darkGreen,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                Navigator.pop(context, true);
+              },
+              child: const Text('هو، هماغلته پیل کړئ'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context, false);
+              },
+              child: const Text('نه، له سره پیل کړئ'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return;
+
+      if (answer == true && controller.hasClients) {
+        final target = offset.clamp(
+          0.0,
+          controller.position.maxScrollExtent,
+        );
+
+        controller.jumpTo(target);
+      }
+    }
+
+    savePosition();
   }
 
   void onScroll() {
     saveTimer?.cancel();
+
     saveTimer = Timer(
       const Duration(milliseconds: 700),
       savePosition,
@@ -394,17 +461,13 @@ class _ReadingPageState extends State<ReadingPage> {
   Future<void> savePosition() async {
     if (!controller.hasClients) return;
 
+    final chapter = widget.chapterIndex;
+    final offset = controller.offset;
+
     final prefs = await SharedPreferences.getInstance();
 
-    await prefs.setInt(
-      'lastChapter',
-      widget.chapterIndex,
-    );
-
-    await prefs.setDouble(
-      'lastOffset',
-      controller.offset,
-    );
+    await prefs.setInt('lastChapter', chapter);
+    await prefs.setDouble('lastOffset', offset);
   }
 
   Future<void> addBookmark() async {
@@ -449,7 +512,9 @@ class _ReadingPageState extends State<ReadingPage> {
     final bookmark = {
       'name': name,
       'chapter': widget.chapterIndex,
-      'offset': controller.hasClients ? controller.offset : 0.0,
+      'offset': controller.hasClients
+          ? controller.offset
+          : 0.0,
     };
 
     saved.add(jsonEncode(bookmark));
@@ -465,12 +530,34 @@ class _ReadingPageState extends State<ReadingPage> {
     );
   }
 
+  void openChapterSearch() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SearchPage(
+          initialChapter: widget.chapterIndex,
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     saveTimer?.cancel();
-    savePosition();
+
+    if (controller.hasClients) {
+      final offset = controller.offset;
+      final chapter = widget.chapterIndex;
+
+      SharedPreferences.getInstance().then((prefs) async {
+        await prefs.setInt('lastChapter', chapter);
+        await prefs.setDouble('lastOffset', offset);
+      });
+    }
+
     controller.removeListener(onScroll);
     controller.dispose();
+
     super.dispose();
   }
 
@@ -484,6 +571,11 @@ class _ReadingPageState extends State<ReadingPage> {
       appBar: AppBar(
         title: Text(title),
         actions: [
+          IconButton(
+            tooltip: 'په دې باب کې لټون',
+            icon: const Icon(Icons.search),
+            onPressed: openChapterSearch,
+          ),
           IconButton(
             tooltip: 'نښه خوندي کول',
             icon: const Icon(Icons.bookmark_add),
@@ -503,7 +595,9 @@ class _ReadingPageState extends State<ReadingPage> {
                 final item = items[index];
 
                 final text = item['text']?.toString() ?? '';
-                final isHeading = item['alignment'] == 'center' ||
+
+                final isHeading =
+                    item['alignment'] == 'center' ||
                     item['isChapter'] == true;
 
                 return Padding(
@@ -520,7 +614,9 @@ class _ReadingPageState extends State<ReadingPage> {
                       fontWeight: isHeading
                           ? FontWeight.bold
                           : FontWeight.normal,
-                      color: isHeading ? darkGreen : Colors.black87,
+                      color: isHeading
+                          ? darkGreen
+                          : Colors.black87,
                     ),
                   ),
                 );
@@ -531,7 +627,12 @@ class _ReadingPageState extends State<ReadingPage> {
 }
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  final int? initialChapter;
+
+  const SearchPage({
+    super.key,
+    this.initialChapter,
+  });
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -542,7 +643,14 @@ class _SearchPageState extends State<SearchPage> {
       TextEditingController();
 
   int? selectedChapter;
+
   List<int> results = [];
+
+  @override
+  void initState() {
+    super.initState();
+    selectedChapter = widget.initialChapter;
+  }
 
   void search(String query) {
     final q = query.trim().toLowerCase();
@@ -556,7 +664,10 @@ class _SearchPageState extends State<SearchPage> {
 
     for (int i = 0; i < BookData.paragraphs.length; i++) {
       final paragraph = BookData.paragraphs[i];
-      final text = paragraph['text']?.toString().toLowerCase() ?? '';
+
+      final text = paragraph['text']
+          ?.toString()
+          .toLowerCase() ?? '';
 
       if (selectedChapter != null) {
         final start = BookData.chapterStart(selectedChapter!);
@@ -622,7 +733,9 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(
+              horizontal: 12,
+            ),
             child: DropdownButtonFormField<int?>(
               value: selectedChapter,
               decoration: const InputDecoration(
@@ -646,7 +759,10 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               ],
               onChanged: (value) {
-                selectedChapter = value;
+                setState(() {
+                  selectedChapter = value;
+                });
+
                 search(searchController.text);
               },
             ),
@@ -655,12 +771,15 @@ class _SearchPageState extends State<SearchPage> {
           Expanded(
             child: results.isEmpty
                 ? const Center(
-                    child: Text('د لټون پایلې به دلته ښکاره شي.'),
+                    child: Text(
+                      'د لټون پایلې به دلته ښکاره شي.',
+                    ),
                   )
                 : ListView.builder(
                     itemCount: results.length,
                     itemBuilder: (context, index) {
                       final paragraphIndex = results[index];
+
                       final paragraph =
                           BookData.paragraphs[paragraphIndex];
 
@@ -676,7 +795,8 @@ class _SearchPageState extends State<SearchPage> {
                         ),
                         child: ListTile(
                           title: Text(
-                            BookData.chapters[chapterIndex]['title']
+                            BookData.chapters[chapterIndex]
+                                ['title']
                                 .toString(),
                             textDirection: TextDirection.rtl,
                             style: const TextStyle(
