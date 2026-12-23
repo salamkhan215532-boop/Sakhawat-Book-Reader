@@ -26,8 +26,28 @@ jobs:
       - name: Create Android project
         run: flutter create --platforms=android .
 
+      - name: Set Pashto App Name
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text(encoding="utf-8")
+          content = re.sub(
+              r'android:label="[^"]*"',
+              'android:label="د سخاوت فضیلت او برکت"',
+              content,
+              count=1
+          )
+          path.write_text(content, encoding="utf-8")
+          PY
+
       - name: Get dependencies
         run: flutter pub get
+
+      - name: Generate App Icon
+        run: dart run flutter_launcher_icons
 
       - name: Build APK
         run: flutter build apk --release
